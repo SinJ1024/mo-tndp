@@ -114,6 +114,35 @@ class City(object):
             agg_od_g[g[0], g[1]] = np.sum(self.od_mx[i])
 
         return agg_od_g
+
+    def compute_cell_satisfaction(self, line_cell_indices):
+        """Compute per-cell OD satisfaction rates for a given transit line.
+
+        Args:
+            line_cell_indices (np.array): array of grid cell indices forming the transit line.
+
+        Returns:
+            satisfaction_rates (np.array): shape (grid_size,) with S_i/D_i for each cell.
+            cell_demands (np.array): shape (grid_size,) with D_i for each cell.
+        """
+        line_cell_indices = np.asarray(line_cell_indices).flatten()
+        sat_od_pairs = np.array(list(itertools.combinations(line_cell_indices, 2)))
+
+        sat_od_mask = np.zeros((self.grid_size, self.grid_size), dtype=np.uint8)
+        if len(sat_od_pairs) > 0:
+            sat_od_mask[sat_od_pairs[:, 0], sat_od_pairs[:, 1]] = 1
+            sat_od_mask[sat_od_pairs[:, 1], sat_od_pairs[:, 0]] = 1
+
+        cell_demands = np.sum(self.od_mx, axis=1) + np.sum(self.od_mx, axis=0)
+        satisfied = np.sum(self.od_mx * sat_od_mask, axis=1) + np.sum(self.od_mx * sat_od_mask, axis=0)
+
+        satisfaction_rates = np.divide(
+            satisfied, cell_demands,
+            out=np.zeros_like(cell_demands),
+            where=cell_demands > 0
+        )
+        return satisfaction_rates, cell_demands
+
     def connections_with_existing_lines(self, segment):
         # Satisfied OD pairs from the new segment, by considering connections to existing lines.
         # For each segment, we look for intersections to the existing lines (full, not only grids with stations).

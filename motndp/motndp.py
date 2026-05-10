@@ -72,6 +72,7 @@ class MOTNDP(gym.Env):
         chained_reward=False,
         starting_loc=None,
         render_mode=None,
+        include_demand_context=False,
     ):
         """
         Args:
@@ -82,6 +83,7 @@ class MOTNDP(gym.Env):
             chained_reward (bool): If True, each new station will receive an additional reward based not only on the ODs covered between the immediate previous station, but also those before.
             starting_loc (tuple): Set the default starting location of the agent in the grid. If None, the starting location is chosen randomly, or chosen in _reset().
             render_mode (str): RENDERING IS NOT IMPLEMENTED YET.
+            include_demand_context (bool): If True, append normalized OD demand context to the observation.
         """
 
         assert od_type in ["pct", "abs"], "Invalid Origin-Destination Type. Choose one of: pct, abs"
@@ -93,12 +95,17 @@ class MOTNDP(gym.Env):
         self.nr_stations = nr_stations
         self.starting_loc = starting_loc
         self.od_type = od_type
-        # An example of the chained reward: Episode with two actions leads to transport line 1 -> 2 -> 3.
-        # If chained_reward is false, the reward received after the second action will be the OD between 2-3.
-        # If chained_reward is true, the reward received after the second action will be the OD between 2-3 AND 1-3, because station 1 and 3 are now connected (and therefore their demand is deemed satisfied).
+        self.include_demand_context = include_demand_context
         self.chained_reward = chained_reward
 
-        self.observation_space = spaces.MultiBinary(city.grid_size * 2)
+        if include_demand_context:
+            agg_od = city.agg_od_mx().flatten()
+            max_od = agg_od.max()
+            self._demand_context = (agg_od / max_od if max_od > 0 else agg_od).astype(np.float32)
+            self.observation_space = spaces.Box(0, 1, shape=(city.grid_size * 3,), dtype=np.float32)
+        else:
+            self._demand_context = None
+            self.observation_space = spaces.MultiBinary(city.grid_size * 2)
 
         self.action_space = spaces.Discrete(8)
         # Allowed actions are updated at each step, based on the current location
@@ -123,10 +130,12 @@ class MOTNDP(gym.Env):
         self.clock = None
 
     def get_agent_location(self):
-        multi_binary = np.zeros(self.city.grid_size, dtype=np.int8)
+        multi_binary = np.zeros(self.city.grid_size, dtype=np.float32 if self.include_demand_context else np.int8)
         indices = self.city.grid_to_index(np.array(self.covered_cells_coordinates))
         multi_binary[indices] = 1
         location = self.city.grid_to_one_hot(self._loc_grid_coordinates[None, :])
+        if self.include_demand_context:
+            return np.concatenate([multi_binary, location.astype(np.float32), self._demand_context])
         return np.concatenate([multi_binary, location])
 
     def _get_info(self):

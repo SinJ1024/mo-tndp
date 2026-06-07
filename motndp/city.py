@@ -294,3 +294,12 @@ class City(object):
         # Total sum of OD flows by group, to be used for the reward calculation, but want to calculate only once.
         self.group_od_sum = np.array([g_od.sum() for g_od in self.group_od_mx])
 
+        # Per-cell average house price (used by the price-equity metric); 0 where unknown.
+        house_price_path = env_path / 'average_house_price_gid.txt'
+        if house_price_path.exists():
+            self.house_prices = matrix_from_file(
+                house_price_path, self.grid_x_size, self.grid_y_size
+            ).flatten()
+        else:
+            self.house_prices = None
+
